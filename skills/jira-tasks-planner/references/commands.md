@@ -7,7 +7,7 @@ Read this reference only when the user invokes one of the extra commands or opti
 ## 1. `status` (Lightweight Read-Only Check)
 Lists all local tasks in `.jira-tasks-planner/` (excluding `_archive/`) without generating any new plan versions:
 1. Read each `<TASK-KEY>/meta.json` and `summary.md`.
-2. Optionally query Jira MCP (if requested or online) to compare `updated_at < jira_last_updated_at`.
+2. Optionally query Jira MCP (if requested or online) to compare `meta.json.jira_last_updated_at < jira_last_updated_at` (from Jira).
 3. Compare `meta.json.git_sha` against current `HEAD`.
 4. Print a concise table: Task, Current Version, Jira Staleness, Repo Drift, Pending Screenshots, Open Questions.
 
@@ -28,9 +28,11 @@ Summarizes meaningful changes between two versions of a task plan (e.g., `diff I
 ## 3. `review <TASK-KEY>` (Implementation Drift Check)
 Compares the current branch implementation against the active plan:
 1. Read `<TASK-KEY>/CURRENT.md` to locate the active `plan.md` and `impact-map.md`.
-2. Run `git diff --stat` and `git diff` against the base branch.
-3. Report:
-   - **Unplanned file changes:** files modified in git that are not listed in `impact-map.md`.
+2. Resolve the base branch in order: explicit `--base <branch>` argument → `meta.json.branch` → ask the user.
+3. Run `git diff --name-only <base>...HEAD` and `git status --porcelain` (to include uncommitted and untracked newly created files).
+4. Normalize paths from `impact-map.md` by stripping any `:line` suffix (e.g., `src/example/service.ts:15` → `src/example/service.ts`) before comparing.
+5. Report:
+   - **Unplanned file changes:** tracked or untracked modified/created files not listed in `impact-map.md`.
    - **Planned files untouched:** files listed in `impact-map.md` with no changes yet.
    - **Checklist & traceability gaps:** plan steps or acceptance criteria without corresponding implementation or tests.
 

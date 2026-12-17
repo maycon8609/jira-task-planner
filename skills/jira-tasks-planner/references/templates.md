@@ -90,6 +90,7 @@ jira_last_updated_at: 2026-12-17T14:20:00-03:00
   "jira_last_updated_at": "2026-12-17T14:20:00-03:00",
   "git_sha": "abc1234",
   "branch": "main",
+  "path": null,
   "screenshots_pending": false,
   "screenshots_files": [
     { "name": "01-listing.png", "sha256": "..." }
@@ -100,7 +101,14 @@ jira_last_updated_at: 2026-12-17T14:20:00-03:00
       "version": "001--2026-12-17-1547",
       "created_at": "2026-12-17T15:47:00-03:00",
       "jira_last_updated_at": "2026-12-17T14:20:00-03:00",
-      "git_sha": "abc1234"
+      "git_sha": "abc1234",
+      "path": null,
+      "files": {
+        "plan.md": "sha256:...",
+        "gap-analysis.md": "sha256:...",
+        "impact-map.md": "sha256:...",
+        "risks.md": "sha256:..."
+      }
     }
   ]
 }
@@ -119,6 +127,7 @@ based_on:
   jira_last_updated_at: 2026-12-17T14:20:00-03:00
   git_sha: abc1234
   branch: main
+  path: null
   screenshots: ["01-listing.png"]
   notes_used: false
 ---
@@ -128,8 +137,8 @@ based_on:
 ## Objetivo Técnico
 <Resumo técnico do que será implementado.>
 
-## Mudanças desde a versão anterior
-<!-- Obrigatório a partir da versão 002; omitir na 001 -->
+## Mudanças desde a versão NNN
+<!-- Obrigatório a partir da versão 002 (substituir NNN pela versão anterior); omitir na 001 -->
 - <O que mudou em relação à versão NNN anterior e por quê>
 
 ## Prontidão e Insumos (informativo)
