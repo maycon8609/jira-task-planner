@@ -30,7 +30,7 @@ Compatible with **Antigravity**, **Claude Code**, **Cursor**, **Codex**, and any
 
 ### Option 1 — Using `npx skills` (Agent Skills CLI)
 ```bash
-npx skills add <your-github-user>/jira-task-planner
+npx skills add maycon8609/jira-task-planner
 ```
 
 ### Option 2 — Manual Installation
