@@ -8,52 +8,114 @@ Compatible with **Antigravity**, **Claude Code**, **Cursor**, **Codex**, and any
 
 ---
 
-## Features
+## Agent-Assisted Setup (Copy & Paste)
 
-- **Conflict-free Git team workflow (append-only):** every plan, Q&A round, PR feedback delta, and author note is stored as an immutable file with UTC timestamp + author slug + 4-char hex ID — no shared mutable files (`INDEX.md`, `CURRENT.md`, `meta.local.json`, `summary.md`, `handoff.md` live in gitignored `.cache/`).
-- **Dedicated plans repository support:** point `~/.config/jira-tasks-planner/config.yml` to a shared team plans repo (`plans_repo_path`) so code repositories stay clean and never pollute PR diffs. Falls back to local `.jira-tasks-planner/` (excluded via `.git/info/exclude`) when not configured yet.
-- **Asynchronous team Q&A (`answer <KEY>`):** when planning generates open questions, they are saved in `questions/*--q.md`. A teammate pulls the plans repo and asks their agent to run `answer <KEY>` — the agent inspects the codebase to suggest evidence-backed answers and saves a new `questions/*--a.md` file using qualified IDs (`<q-stem>#Q1`) and explicit status (`answered | deferred | unknown`) — no Jira MCP required for the responder.
-- **PR review feedback deltas (`pr-feedback <KEY>`):** fetches unresolved, non-outdated PR review threads via GitHub GraphQL (or pasted comments), deduplicates by `comment_id`, and writes an explicit `type: pr-delta` adjustment plan under `pr-feedback/`, clearly distinguished from an unstarted task.
-- **User-guided Jira scope:** plan specific tasks (`IT-123`), a board column/status, your own tasks, or a custom JQL — never assumes a column silently.
-- **Rich 4-file plan structure:** each version creates `plan.md`, `gap-analysis.md`, `impact-map.md`, and `risks.md` inside `plans/<YYYY-MM-DDTHHMM>--<author>--<shortid>/`.
-- **Works with incomplete tasks:** generates early plans with assumptions, open questions, and non-blocking readiness indicators so future versions evolve as answers and Jira updates arrive.
-- **Read-only & safe by default:** never modifies application source code, never auto-commits/pushes, never writes to Jira without explicit confirmation, treats Jira and PR comments as untrusted data (prompt-injection safe), and masks PII/secrets.
+Want your AI agent to configure everything for you automatically? Send it this prompt (replacing `<PLANS_REPO_URL>` and `<LOCAL_PATH>` with your team's plans repo):
+
+> Read `https://github.com/maycon8609/jira-task-planner/blob/main/README.md` and follow the **Complete Setup Guide** to install `jira-tasks-planner` globally, clone `<PLANS_REPO_URL>` into `<LOCAL_PATH>`, configure `~/.config/jira-tasks-planner/config.yml`, verify `git config user.name`, and run the setup verification checklist.
 
 ---
 
-## Prerequisites
+## Complete Setup Guide (Step-by-Step)
 
-- A **Jira MCP server** configured in your agent (e.g., the official Atlassian MCP server or `mcp-atlassian`) — required for `plan` / `--refresh`, **not** required for `answer`, `pr-feedback`, `diff`, `handoff`, or `review`.
-- Optional: **GitHub CLI (`gh`)** for automatic PR review thread fetching in `pr-feedback` (falls back to pasted comments if unavailable).
+### 1. Prerequisites
+- **Git** installed and `git config user.name` set (used to derive your author slug — **never** your email, for LGPD privacy):
+  ```bash
+  git config --global user.name "Your Name"
+  ```
+- **Jira MCP Server** configured in your agent (e.g., the official Atlassian MCP server or `mcp-atlassian`):
+  - Required for `plan` and `--refresh`.
+  - **Not required** for `answer`, `pr-feedback`, `diff`, `handoff`, or `review` (teammates without Jira MCP can still answer questions and process PR reviews).
+- **GitHub CLI (`gh`)** *(optional)*: authenticated via `gh auth login`, used by `pr-feedback` to fetch unresolved PR review threads automatically (falls back to pasted comments if unavailable).
 
----
+### 2. Install the Skill
 
-## Installation
-
-### Option 1 — Using `npx skills` (Agent Skills CLI)
+**Option A — Agent Skills CLI (recommended):**
 ```bash
 npx skills add maycon8609/jira-task-planner
 ```
 
-### Option 2 — Manual Installation
-Copy `skills/jira-tasks-planner/` into your agent's skills directory:
+**Option B — Manual / Symlink Installation:**
+Clone this repo and copy (or symlink) `skills/jira-tasks-planner/` into your agent's global skills folder:
 
-- **Project-local (shared with team):** `.agents/skills/jira-tasks-planner/`
-- **Global (Antigravity / universal):** `~/.agents/skills/jira-tasks-planner/` or `~/.gemini/config/skills/jira-tasks-planner/`
-- **Global (Claude Code):** `~/.claude/skills/jira-tasks-planner/`
+| Agent / Scope | Target Directory |
+|---|---|
+| Antigravity / Universal (global) | `~/.agents/skills/jira-tasks-planner` |
+| Gemini / Antigravity config (global) | `~/.gemini/config/skills/jira-tasks-planner` |
+| Claude Code (global) | `~/.claude/skills/jira-tasks-planner` |
+| Project-local (shared in a repo) | `.agents/skills/jira-tasks-planner` |
 
----
+> After installing, start a **new conversation** so the agent loads the updated skill definition.
 
-## Team Setup (Dedicated Plans Repository)
+### 3. Configure the Dedicated Plans Repository (Team Mode)
 
-1. Create a Git repository for your team's plans (e.g., `team-jira-plans`) and clone it locally.
-2. Create `~/.config/jira-tasks-planner/config.yml` on each developer's machine:
+Using a dedicated Git repository for plans keeps all application code repositories clean (zero plan noise in code PRs) and lets the whole team see and collaborate on plans in real time.
 
-```yaml
-plans_repo_path: "~/www/team-jira-plans"
+#### A. If your team already has a plans repository:
+```bash
+git clone <TEAM_PLANS_REPO_URL> ~/www/team-jira-plans
 ```
 
-3. Run the skill from inside any code repository. Plans are automatically organized under `<plans_repo_path>/repos/<repo-name>/tasks/<TASK-KEY>/` (where `<repo-name>` is canonically derived from `git remote get-url origin`, so worktrees and custom clone folder names never fragment plans).
+#### B. If you are creating the team's plans repository for the first time:
+1. Create an empty Git repository (e.g., `team-jira-plans`) and clone it locally.
+2. Create `<PLANS_REPO>/.gitignore` (so local caches and screenshots are never committed):
+   ```gitignore
+   .cache/
+   **/.tmp-*
+   ```
+3. *(Optional)* Create `<PLANS_REPO>/config.yml` for shared team settings (updated manually via PR):
+   ```yaml
+   project_key: "IT"        # default Jira project key (optional)
+   board_id: null           # optional numeric board ID
+   default_jql: ""          # leave empty to always ask/require explicit scope
+   batch_limit: 5           # ask confirmation above this number of tasks
+   language: pt-BR          # prose language for generated markdown
+   redaction_rules: []      # optional extra regex patterns to mask PII/secrets
+   ```
+4. Commit and push `.gitignore` and `config.yml` once.
+
+### 4. Point Your Machine to the Plans Repository
+
+Create `~/.config/jira-tasks-planner/config.yml` (each developer sets their own local clone path; `~` is expanded):
+
+```bash
+mkdir -p ~/.config/jira-tasks-planner
+cat <<'EOF' > ~/.config/jira-tasks-planner/config.yml
+plans_repo_path: "~/www/team-jira-plans"
+EOF
+```
+
+*(If `plans_repo_path` is not set yet, the skill falls back to `<code-repo>/.jira-tasks-planner/` and automatically adds it to `.git/info/exclude`.)*
+
+### 5. Verify Your Setup (Checklist)
+
+Run these checks to confirm everything is wired up:
+
+```bash
+# 1. Skill installed (at least one global path exists)
+ls -ld ~/.agents/skills/jira-tasks-planner ~/.claude/skills/jira-tasks-planner 2>/dev/null
+
+# 2. Author name configured (must not be empty)
+git config user.name
+
+# 3. User config points to an existing git repo
+cat ~/.config/jira-tasks-planner/config.yml
+
+# 4. Plans repo has .gitignore ignoring .cache/
+grep -q '^\.cache/' ~/www/team-jira-plans/.gitignore && echo "OK: .cache/ ignored"
+```
+
+### Configuration Precedence
+
+Settings are resolved in this order (highest priority first):
+1. **CLI flags** on the invocation (e.g., `--plans-dir <dir>`, `--path <dir>`)
+2. **User-local config** (`~/.config/jira-tasks-planner/config.yml` — the **only** place where `plans_repo_path` is valid)
+3. **Shared team config** (`<PLANS_ROOT>/config.yml`)
+4. **Built-in defaults** (`language: pt-BR`, `batch_limit: 5`, `default_jql: ""`)
+
+### Repository Naming (`repos/<repo-name>/`)
+- Inside a Git code repo, `<repo-name>` is derived canonically from `git remote get-url origin` (last segment without `.git`, lowercase), so Git worktrees and custom clone folder names never fragment plans.
+- Inside a non-Git multi-repo workspace folder (e.g., `~/www/iticket/` containing multiple service repos), `<repo-name>` falls back to the workspace folder name (`iticket`). You can override it with `repo_name` in config if needed.
 
 ### Migrating from Local Fallback to a Dedicated Repo
 If you started testing locally inside `<code-repo>/.jira-tasks-planner/` before creating the team repo:
@@ -63,20 +125,34 @@ If you started testing locally inside `<code-repo>/.jira-tasks-planner/` before 
 
 ---
 
-## Usage Examples
+## Core Team Workflows
 
-Once installed, prompt your agent naturally:
+> The skill **never** runs `git commit` or `git push` automatically. Before starting, run `git pull --rebase` in your plans repo; at the end, commit and push the generated files.
 
-- **Plan a task:** *"Use jira-tasks-planner to plan task IT-123"*
-- **Plan a column:** *"Plan all tasks in the 'Refinement' column of the current sprint"*
-- **Answer teammate's questions:** *"Run jira-tasks-planner `answer IT-123`"*
-- **Plan PR review adjustments:** *"Run jira-tasks-planner `pr-feedback IT-123 --pr 482`"*
-- **Check team status & conflicts:** *"Run jira-tasks-planner `status`"*
-- **Compare plan versions:** *"Run jira-tasks-planner `diff IT-123 prev latest`"*
-- **Generate implementing handoff:** *"Run jira-tasks-planner `handoff IT-123`"*
-- **Review branch drift:** *"Run jira-tasks-planner `review IT-123`"*
+### 1. Plan a Task (`plan`)
+Prompt your agent:
+- *"Use jira-tasks-planner to plan task IT-123"*
+- *"Plan all tasks in the 'Refinement' column of the current sprint"*
 
-### Supported Commands & Flags
+The skill fetches Jira details + comments, inspects the codebase, creates a new immutable folder `plans/<YYYY-MM-DDTHHMM>--<author>--<shortid>/` with 4 files (`plan.md`, `gap-analysis.md`, `impact-map.md`, `risks.md`), and if open questions remain, creates `questions/<TS>--<author>--<shortid>--q.md`.
+
+### 2. Answer a Teammate's Questions (`answer <KEY>`)
+When Dev A's plan leaves open questions:
+1. Dev A commits and pushes the plans repo, then asks Dev B to answer `IT-123`.
+2. Dev B runs `git pull --rebase` in the plans repo and prompts their agent:
+   - *"Run jira-tasks-planner `answer IT-123`"*
+3. Dev B's agent reads open questions (no Jira MCP needed), inspects the codebase to suggest evidence-backed answers (`file:line`), confirms with Dev B, and writes a **new** file `questions/<TS>--<author>--<shortid>--a.md` using qualified IDs (`<q-stem>#Q1`) and explicit status (`answered | deferred | unknown`).
+4. Dev B commits and pushes. Dev A pulls and runs `plan IT-123` again to generate a refined plan incorporating the answers.
+
+### 3. Plan PR Review Adjustments (`pr-feedback <KEY>`)
+When a task is already implemented in an open PR and reviewers request changes:
+- *"Run jira-tasks-planner `pr-feedback IT-123 --pr 482`"*
+
+The skill fetches only unresolved, non-outdated review threads via GitHub GraphQL (or pasted comments), deduplicates by `comment_id`, and writes `pr-feedback/PR-482--<TS>--<author>--<shortid>.md` with `type: pr-delta` — explicitly marked as a **PR adjustment delta (not an unstarted task)**.
+
+---
+
+## Supported Commands & Flags
 
 | Command / Flag | Description |
 |---|---|
