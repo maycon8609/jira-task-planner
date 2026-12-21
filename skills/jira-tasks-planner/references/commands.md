@@ -1,89 +1,84 @@
-# Extra Commands & Extended Workflows — `jira-tasks-planner`
+# Commands & Extended Workflows — `jira-tasks-planner`
 
-Read this reference only when the user invokes one of the extra commands or optional workflows below.
+Read this reference when running `status`, `diff`, `handoff`, `review`, or optional extras (Gherkin test cases, local Jira attachment import, opt-in Jira write-back).
 
 ---
 
-## 1. `status` (Lightweight Read-Only Check)
-Lists all local tasks in `.jira-tasks-planner/` (excluding `_archive/`) without generating any new plan versions:
-1. Read each `<TASK-KEY>/meta.json` and `summary.md`.
-2. Optionally query Jira MCP (if requested or online) to compare `meta.json.jira_last_updated_at < jira_last_updated_at` (from Jira).
-3. Compare `meta.json.git_sha` against current `HEAD`.
-4. Print a concise table: Task, Current Version, Jira Staleness, Repo Drift, Pending Screenshots, Open Questions.
+## 1. `status [--all-repos] [--all]` (Read-Only Team Overview + Local Index)
+Scans `<PLANS_ROOT>/repos/<REPO_NAME>/tasks/` (or all repos under `repos/` with `--all-repos`) without creating any versioned files:
+1. For each `<TASK-KEY>`:
+   - Compute the **head plan(s)** in `plans/` (folders not cited in any other plan's `based_on.plans`). If >1 head exists, flag *"divergentes"*.
+   - Count open vs answered questions across `questions/*--q.md` and `questions/*--a.md` using qualified IDs (`<q-file-stem>#Q<n>`, where only `status: answered` closes a question).
+   - Inspect `pr-feedback/` sorted by parsed UTC timestamp (not filename, so `PR-9` vs `PR-482` orders accurately). If `gh` is available, check `gh pr view <num> --json state` so merged/closed PRs do not stay stuck as `"Em PR"`.
+   - Optionally check Jira staleness if Jira MCP is available and requested (compare head plan's `based_on.jira_last_updated_at < jira_last_updated_at`). Filter out `Done` tasks unless `--all` is passed.
+2. Cross-reference the head `impact-map.md` of active tasks to detect overlapping modified files (cross-task conflict warning).
+3. Regenerate local `.cache/INDEX.md` and print a concise table in chat showing:
+   - Task, State (`Planejada`, `Em PR (#N · ajustes)`, or `Concluída`), Head Plan (and divergent warning if any), Open Questions, Jira Staleness, and Cross-Task File Conflicts.
 
 ---
 
 ## 2. `diff <TASK-KEY> <V1> <V2>` (Semantic Plan Diff)
-Summarizes meaningful changes between two versions of a task plan (e.g., `diff IT-123 001 002`):
-1. Resolve version folders matching `<V1>` and `<V2>` inside `.jira-tasks-planner/<TASK-KEY>/plans/`.
+Summarizes meaningful changes between two plan versions:
+1. List `plans/` sorted chronologically by UTC timestamp. Resolve `<V1>` and `<V2>` by:
+   - Folder prefix / substring (e.g., `2026-12-21T1430` or `a1b2`),
+   - 1-based ordinal position (e.g., `diff IT-123 1 2`), or
+   - Keywords `prev` and `latest` (e.g., `diff IT-123 prev latest`).
 2. Compare `plan.md`, `gap-analysis.md`, `impact-map.md`, and `risks.md`.
 3. Output a structured semantic summary:
-   - Scope / requirement changes
+   - Scope / requirement changes and newly incorporated Q&A answers
    - Newly discovered or resolved gaps
    - Added / removed affected files
    - New or mitigated risks and trade-offs
 
 ---
 
-## 3. `review <TASK-KEY>` (Implementation Drift Check)
-Compares the current branch implementation against the active plan:
-1. Read `<TASK-KEY>/CURRENT.md` to locate the active `plan.md` and `impact-map.md`.
-2. Resolve the base branch in order: explicit `--base <branch>` argument → `meta.json.branch` → ask the user.
-3. Run `git diff --name-only <base>...HEAD` and `git status --porcelain` (to include uncommitted and untracked newly created files).
-4. Normalize paths from `impact-map.md` by stripping any `:line` suffix (e.g., `src/example/service.ts:15` → `src/example/service.ts`) before comparing.
+## 3. `handoff <TASK-KEY> [--pr <number>]` (Implementing Agent Brief)
+Generates local `.cache/<REPO_NAME>/<TASK-KEY>/handoff.md` using [references/templates.md](./references/templates.md):
+- **Explicitly detects the current phase** (precedence):
+  1. Explicit `--pr <number>` flag → **PR #N Adjustment / Delta**.
+  2. Active/open PR delta in `pr-feedback/` (check `gh pr view <num> --json state` when available; pick latest by UTC timestamp if multiple open PRs exist) → **PR #N Adjustment / Delta**, explicitly stating this is **not** a new task and referencing both the PR delta and `base_plan`.
+  3. Otherwise → **Task Implementation** referencing the active head plan's 4 files (warn if divergent plan heads exist).
+- Include all resolved Q&A (`status: answered`), per-author `notes/*.md` decisions, and warn if open questions remain.
+- Include detected repo conventions (test commands, lint, folder structure), suggested branch name (`feat/<TASK-KEY>-<short-kebab>`), and commit style from recent `git log`.
+
+---
+
+## 4. `review <TASK-KEY> [--base <branch>]` (Implementation Drift Check)
+Compares the current branch implementation against the head plan (plus any active PR delta):
+1. Locate the head plan in `plans/` (warn if divergent heads exist) and any active `pr-feedback/` file.
+2. Resolve the base commit/branch in order: explicit `--base <branch>` → `git merge-base HEAD origin/HEAD` (confirming with the user if ambiguous) → ask the user.
+3. Run `git diff --name-only <base>...HEAD` and `git status --porcelain` (properly parsing modified, untracked `??`, deleted `D`, and renamed `R old -> new` paths).
+4. Build the expected file set from the union of:
+   - Head `impact-map.md` (stripping `:line` suffixes, repo-root-relative), and
+   - Affected files cited in the active `pr-feedback/` delta (if any).
 5. Report:
-   - **Unplanned file changes:** tracked or untracked modified/created files not listed in `impact-map.md`.
-   - **Planned files untouched:** files listed in `impact-map.md` with no changes yet.
-   - **Checklist & traceability gaps:** plan steps or acceptance criteria without corresponding implementation or tests.
+   - **Unplanned file changes:** modified/created files not in the expected set.
+   - **Planned files untouched:** expected files with no changes yet.
+   - **Checklist & traceability gaps:** plan steps, PR delta items, or acceptance criteria without implementation/tests.
 
 ---
 
-## 4. `handoff <TASK-KEY>` (Implementing Agent Handoff)
-Generates `<TASK-KEY>/handoff.md` containing a self-contained execution brief for another agent or developer:
-- Link and summary of the active `plan.md`, `gap-analysis.md`, `impact-map.md`, and `risks.md`.
-- Highest-priority `notes.md` decisions.
-- Repository conventions detected (test commands, lint, folder structure).
-- Suggested branch name: `feat/<TASK-KEY>-<short-kebab-description>` (or `fix/...`).
-- Suggested commit style matching the repo's recent `git log`.
+## 5. Optional Extras
 
----
-
-## 5. `archive` (Lifecycle Cleanup)
-Keeps `.jira-tasks-planner/` clean and prevents stale tasks from polluting agent searches:
-1. Check Jira status for local tasks (or accept explicit `<TASK-KEY>` arguments).
-2. For tasks whose status category is `Done`, ask confirmation (unless `--yes`) and move `.jira-tasks-planner/<TASK-KEY>/` to `.jira-tasks-planner/_archive/<TASK-KEY>/`.
-3. Update `.jira-tasks-planner/INDEX.md`.
-
----
-
-## 6. Git History Learning (During `gap-analysis.md`)
-When analyzing a codebase for a task, optionally run targeted read-only git lookups:
+### A. Git History Learning (During `gap-analysis.md`)
+Optionally run targeted read-only git lookups:
 - `git log --grep="<module-or-keyword>" -n 10 --oneline`
 - `git log --grep="<TASK-KEY>" -n 5 --oneline`
-Use matching past commits to discover established patterns and commonly co-changed files, citing the commit SHA in `gap-analysis.md` or `impact-map.md`.
+Cite matching past commit SHAs in `gap-analysis.md` or `impact-map.md`.
 
----
+### B. Gherkin Test Cases from Acceptance Criteria
+When requested by the user:
+1. Convert acceptance criteria into `Dado / Quando / Então` (Given / When / Then) scenarios.
+2. Map each scenario to the repo's detected test framework and suggest target test paths.
+3. Never write test code files during read-only planning mode.
 
-## 7. Gherkin Test Cases from Acceptance Criteria
-When the user asks for test cases (or as an optional section in `plan.md`):
-1. Convert each acceptance criterion into `Dado / Quando / Então` (Given / When / Then) scenarios.
-2. Map each scenario to the test framework detected in the repository (Jest, Vitest, Go `testing`, Cargo, JUnit, etc.) and suggest target test file paths.
-3. Only generate actual test files if the user explicitly switches out of read-only planning mode and asks to implement them.
+### C. Local Import of Jira Image Attachments
+If the active Jira MCP server supports downloading attachments:
+1. Download image attachments (`.png`, `.jpg`, `.jpeg`, `.webp`) into local `.cache/<REPO_NAME>/<TASK-KEY>/screenshots/` (never into versioned folders).
+2. Warn if images may contain PII and never transcribe personal data.
 
----
-
-## 8. Import Jira Attachments to `screenshots/`
-If the active Jira MCP server supports fetching/downloading issue attachments:
-1. Detect image attachments (`.png`, `.jpg`, `.jpeg`, `.webp`) on the issue.
-2. Download them into `<TASK-KEY>/screenshots/` (preserving or prefixing order like `01-<name>.png`).
-3. Apply LGPD rules: warn if images appear to contain real customer data and never transcribe PII into `screenshots/_analysis.md`.
-4. If the MCP server does not expose attachment downloads, fall back to marking screenshots as pending for manual upload.
-
----
-
-## 9. Write-Back to Jira (Strictly Opt-In + Confirmation)
-**Never run automatically.** Only execute when explicitly requested by the user:
-1. Show the exact text to be posted (e.g., Open Questions for PO, Plan Summary, or suggested subtasks) in chat first.
+### D. Write-Back to Jira (Strictly Opt-In + Confirmation)
+**Never run automatically.** Only execute when explicitly requested:
+1. Show the exact PII-redacted text to be posted (e.g., Open Questions from `questions/*--q.md` for PO, or plan summary) in chat first.
 2. Wait for explicit user confirmation.
-3. Use the Jira MCP write tool (e.g., `addOrEditJiraIssueComment` or `createJiraIssue` for subtasks) after approval.
-4. Apply LGPD redaction before posting anything to Jira.
+3. Call the Jira MCP write tool (e.g., `addOrEditJiraIssueComment` or `createJiraIssue`) only after approval.
